@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fleet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleet}
+      POSTGRES_DB: ${POSTGRES_DB:-fleet}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://fleet:fleet@postgres:5432/fleet}
+      SEED_VEHICLE_COUNT: ${SEED_VEHICLE_COUNT:-30}
+      VEHICLE_INACTIVE_SECONDS: ${VEHICLE_INACTIVE_SECONDS:-15}
+      TELEMETRY_RETENTION_HOURS: ${TELEMETRY_RETENTION_HOURS:-24}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+
+  simulator:
+    build: ./simulator
+    restart: unless-stopped
+    environment:
+      SIMULATOR_API_URL: ${SIMULATOR_API_URL:-http://server:8000}
+      SIMULATOR_VEHICLE_COUNT: ${SIMULATOR_VEHICLE_COUNT:-30}
+      SIMULATOR_MIN_INTERVAL: ${SIMULATOR_MIN_INTERVAL:-1.0}
+      SIMULATOR_MAX_INTERVAL: ${SIMULATOR_MAX_INTERVAL:-2.0}
+      SIMULATOR_ANOMALY_PROBABILITY: ${SIMULATOR_ANOMALY_PROBABILITY:-0.004}
+      SIMULATOR_OFFLINE_PROBABILITY: ${SIMULATOR_OFFLINE_PROBABILITY:-0.0004}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      server:
+        condition: service_healthy
+
+  client:
+    build: ./client
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "${CLIENT_HOST_PORT:-3000}:80"
+
+volumes:
+  pgdata:
